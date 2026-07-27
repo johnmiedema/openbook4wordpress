@@ -1,5 +1,10 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
 //module handles all openbook html formatting
 //no styling here, just html
 
@@ -38,7 +43,7 @@ function openbook_html_getAuthors($authors, $bystatement, $contributions) {
 
 	$html_authors = "";
 
-	if (count($authors)>0) {
+	if (is_array($authors) && count($authors)>0) {
 
 		$authorlinks = array();
 
@@ -143,6 +148,7 @@ function openbook_html_getCoins($title, $isbn, $authorlist, $publishplace, $publ
 	$domain = openbook_utilities_getDomain();
 
 	//meta values
+	$coins = ''; // Initialize to empty string
 	$coins .= '<span class="Z3988" ';
 	$coins .= 'title="ctx_ver=Z39.88-2004';
 	$coins .= '&amp;rft_val_fmt=info%3Aofi%2Ffmt%3Akev%3Amtx%3Abook';
@@ -172,7 +178,7 @@ function openbook_html_getCoinsContents($title, $isbn, $authorlist, $publishplac
 	$authors_coins = "";
 
 	$authors = explode(",", $authorlist);
-	$authorcount = count($authors);
+	$authorcount = is_array($authors) ? count($authors) : 0;
 	for($i=0;$i<$authorcount;$i++) {
 		$author = $authors[$i]; //Open Library shows "William Shakespeare", i.e., first and lastname as one field;
 		$author = urlencode($author);
@@ -198,7 +204,7 @@ function openbook_html_getCoinsContents($title, $isbn, $authorlist, $publishplac
 
 function openbook_html_getLinks($links) {
 
-	if (count($links)==0) return "";
+	if (!is_array($links) || count($links)==0) return "";
 
 	$linklinks = array();
 

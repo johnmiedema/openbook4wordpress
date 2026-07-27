@@ -1,16 +1,12 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
 //module contains logic specific to Open Library
 
-//if json_decode is missing (< PHP5.2) use local json library
-//included in main openbook.php but also required here
-if(!function_exists('json_decode')) {
-	include_once('openbook_json.php');
-	function json_decode($data) {
-		$json = new Services_JSON_ob();
-		return( $json->decode($data) );
-	}
-}
 
 //get data for one book in Open Library
 class openbook_openlibrary_bookdata {
@@ -62,21 +58,32 @@ function openbook_openlibrary_getBookData($domain, $booknumber, $timeout, $proxy
 
 }
 
+// Helper function to safely access object properties
+function openbook_openlibrary_getProperty($obj, $propertyname) {
+	if (!is_object($obj)) return null;
+	if (!isset($obj->{$propertyname})) return null;
+	return $obj->{$propertyname};
+}
+
 function openbook_openlibrary_extractValue($result, $elementname) {
-	$value = $result ->{$elementname};
+	// Check if property exists to avoid warnings
+	if (!isset($result->{$elementname})) return '';
+	$value = $result->{$elementname};
 	$value = htmlspecialchars($value, ENT_QUOTES);
 	return $value;
 }
 
 //no formatting
 function openbook_openlibrary_extractValueExact($result, $elementname) {
-	$value = $result ->{$elementname};
+	// Check if property exists to avoid warnings
+	if (!isset($result->{$elementname})) return '';
+	$value = $result->{$elementname};
 	return $value;
 }
 
 function openbook_openlibrary_extractList($result_array, $elementname) {
 
-	if (count($result_array)==0) return "";
+	if (!is_array($result_array) || count($result_array)==0) return "";
 
 	$result_values = array();
 
@@ -91,15 +98,19 @@ function openbook_openlibrary_extractList($result_array, $elementname) {
 }
 
 function openbook_openlibrary_extractFirstFromList($result_array, $elementname) {
-	if (count($result_array)==0) return "";
+	if (!is_array($result_array) || count($result_array)==0) return "";
 	$result = $result_array[0];
 	$result_value = openbook_openlibrary_extractValue($result, $elementname);
 	return $result_value;
 }
 
 function openbook_openlibrary_extractFirstFromArray($result_array, $elementname) {
-	if (count($result_array)==0) return "";
-	$result =  $result_array ->{$elementname};
+	if (!is_array($result_array) && !is_object($result_array)) return "";
+	if (is_array($result_array) && count($result_array)==0) return "";
+	// Check if property exists to avoid warnings
+	if (!isset($result_array->{$elementname})) return "";
+	$result =  $result_array->{$elementname};
+	if (!is_array($result) || count($result)==0) return "";
 	$value = $result[0];
 	$value = htmlspecialchars($value);
 	return $value;

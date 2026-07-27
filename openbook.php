@@ -1,11 +1,17 @@
 <?php
 /*
 Plugin Name: OpenBook
-Plugin URI: http://wordpress.org/extend/plugins/openbook-book-data/
+Plugin URI: https://wordpress.org/plugins/openbook-book-data
 Description: Displays a book's cover image, title, author, links, and other book data from Open Library.
-Version: 3.5.1
-Author: John Miedema
-Author URI: http://code.google.com/p/openbook4wordpress/
+Version: 3.7.2
+Requires at least: 6.3.0
+Requires PHP: 7.0
+Author: John Miedema and Philippe Guglielmetti 
+Author URI: https://profiles.wordpress.org/goulu/
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+Text Domain: openbook
+Domain Path: /languages
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -22,8 +28,6 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-include_once('libraries/openbook_language.php'); //include before constants
-include_once('libraries/openbook_constants.php');
 include_once('libraries/openbook_html.php');
 include_once('libraries/openbook_openlibrary.php');
 include_once('libraries/openbook_utilities.php');
@@ -34,43 +38,79 @@ if ( ! defined( 'ABSPATH' ) )
 class MyOpenBook
 {
 	function __construct() {
-		register_activation_hook(__FILE__, 'ob_activation_check');
-		register_deactivation_hook(__FILE__, 'ob_deactivation');
+		add_action( 'init', 'openbook_init_translations_and_constants' );
+		register_activation_hook(__FILE__, 'openbook_activation_check');
+		register_deactivation_hook(__FILE__, 'openbook_deactivation');
 		add_action('admin_menu', 'openbook_add_pages');
-		add_action('admin_head', 'my_add_mce_button_openbook');
+		add_action('admin_init', 'openbook_add_mce_button');
 		add_shortcode('openbook', 'openbook_insertbookdata');
 		add_filter('widget_text', 'do_shortcode'); //allows shortcodes in widgets
 		add_action( 'admin_enqueue_scripts', 'openbook_add_stylesheet' ); //add stylesheet for WordPress visual editor
 		add_action('wp_enqueue_scripts', 'openbook_add_stylesheet'); //add stylesheet for final display
+		add_action( 'admin_head', 'openbook_admin_js_variables' ); //output AJAX nonce for visual editor
+		add_filter( 'plugin_action_links_' . plugin_basename(__FILE__), 'openbook_filter_plugin_actions_links', 10, 2 );
 	}
 }
 
+// Initialise translation and constants on init action hook
+function openbook_init_translations_and_constants() {
+	// phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound
+	load_plugin_textdomain( 'openbook', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+	include_once('libraries/openbook_language.php'); //include before constants
+	include_once('libraries/openbook_constants.php');
+}
+
+//outputs AJAX nonce and translation strings for the visual editor button
+function openbook_admin_js_variables() {
+	?>
+	<script type="text/javascript">
+		var openbook_ajax_nonce = <?php echo wp_json_encode( wp_create_nonce( 'openbook_ajax_action' ) ); ?>;
+		var openbook_translations = {
+			'book_number_required': <?php echo wp_json_encode( __( 'A Book Number is required', 'openbook' ) ); ?>,
+			'revision_must_be_number': <?php echo wp_json_encode( __( 'Revision must be blank or a number', 'openbook' ) ); ?>,
+			'please_wait': <?php echo wp_json_encode( __( '... please wait ...', 'openbook' ) ); ?>,
+			'book_number': <?php echo wp_json_encode( __( 'Book Number', 'openbook' ) ); ?>,
+			'book_number_desc': <?php
+				/* translators: 1: link to Open Library website, 2: closing link tag, 3: link to add book on Open Library, 4: closing link tag */
+				echo wp_json_encode( sprintf( __( 'Select type (usually ISBN) and enter number. You can look the number up at %1$sOpen Library%2$s. If the book is not there, %3$sadd it%4$s.', 'openbook' ), '<a href="http://openlibrary.org/" target="_blank">', '</a>', '<a href="http://openlibrary.org/books/add" target="_blank">', '</a>' ) );
+			?>,
+			'isbn': <?php echo wp_json_encode( __( 'ISBN (10 or 13 digits)', 'openbook' ) ); ?>,
+			'lccn': <?php echo wp_json_encode( __( 'LCCN', 'openbook' ) ); ?>,
+			'oclc': <?php echo wp_json_encode( __( 'OCLC', 'openbook' ) ); ?>,
+			'olid': <?php echo wp_json_encode( __( 'Open Library Key (OLXXXXXXXXX)', 'openbook' ) ); ?>,
+			'revision_number': <?php echo wp_json_encode( __( 'Revision Number', 'openbook' ) ); ?>,
+			'revision_number_desc': <?php echo wp_json_encode( __( 'If the Book Number type is Open Library Key, you can specify a revision number, else the most recent version is used.', 'openbook' ) ); ?>,
+			'template_number': <?php echo wp_json_encode( __( 'Template Number', 'openbook' ) ); ?>,
+			'template_number_desc': <?php
+				/* translators: 1: link to OpenBook Settings page, 2: closing link tag */
+				echo wp_json_encode( sprintf( __( 'Select an OpenBook template number. Matches the template on the %1$sOpenBook Settings%2$s page.', 'openbook' ), '<a href="../wp-admin/options-general.php?page=openbook_options.php" target="_blank">', '</a>' ) );
+			?>,
+			'publisher_url': <?php echo wp_json_encode( __( 'Publisher URL', 'openbook' ) ); ?>,
+			'publisher_url_desc': <?php echo wp_json_encode( __( 'Optional. If you enter a publisher URL it will be used in the OpenBook publisher display element.', 'openbook' ) ); ?>,
+			'html_or_shortcode': <?php echo wp_json_encode( __( 'HTML (recommended) or Shortcode', 'openbook' ) ); ?>,
+			'html_or_shortcode_desc': <?php echo wp_json_encode( __( 'HTML is longer but loads faster for your readers. Shortcode is shorter but makes a live call to Open Library.', 'openbook' ) ); ?>,
+			'preview': <?php echo wp_json_encode( __( 'Preview', 'openbook' ) ); ?>,
+			'reset': <?php echo wp_json_encode( __( 'Reset', 'openbook' ) ); ?>,
+			'back': <?php echo wp_json_encode( __( '<< Back', 'openbook' ) ); ?>,
+			'insert': <?php echo wp_json_encode( __( 'Insert', 'openbook' ) ); ?>
+		};
+	</script>
+	<?php
+}
+
 //handles any processing when the plugin is activated
-function ob_activation_check() {
-
-	$plugin = trim( $GET['plugin'] );
-
-	//if json_decode is missing (< PHP5.2) use local json library
-	if(!function_exists('json_decode')) {
-		include_once('libraries/openbook_json.php');
-		function json_decode($data) {
-			$json = new Services_JSON_ob();
-			return( $json->decode($data) );
-		}
-	}
-
-	//test if cURL is enabled
-	if (!function_exists('curl_init')) {
-		deactivate_plugins($plugin);
-		wp_die(OB_ENABLECURL_LANG);
-	}
+function openbook_activation_check() {
+	openbook_init_translations_and_constants();
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$plugin = isset($_GET['plugin']) ? sanitize_text_field( wp_unslash( $_GET['plugin'] ) ) : '';
 
 	//initialize options
 	openbook_utilities_setDefaultOptions();
 }
 
 //handles any cleanup when plugin is deactivated
-function ob_deactivation() {
+function openbook_deactivation() {
+	openbook_init_translations_and_constants();
 	$savetemplates = get_option(OB_OPTION_SAVETEMPLATES_NAME);
 	if ($savetemplates!=OB_HTML_CHECKED_TRUE) {
 		openbook_utilities_deleteOptions();
@@ -79,15 +119,16 @@ function ob_deactivation() {
 
 // action function for admin hooks
 function openbook_add_pages() {
-	add_options_page('OpenBook', 'OpenBook', 8, 'openbook_options.php', 'openbook_options_page'); // add a new submenu under Options:
+	add_options_page('OpenBook', 'OpenBook', 'manage_options', 'openbook_options.php', 'openbook_options_page'); // add a new submenu under Options:
 }
 
 // displays the page content for the options submenu
 function openbook_options_page() {
 	require_once('openbook_options.php');
+	openbook_render_options_page();
 }
 
-function my_add_mce_button_openbook() {
+function openbook_add_mce_button() {
 
 	// check user permissions
 	if ( !current_user_can( 'edit_posts' ) && !current_user_can( 'edit_pages' ) ) {
@@ -96,28 +137,28 @@ function my_add_mce_button_openbook() {
 
 	// check if WYSIWYG is enabled
 	if ( 'true' == get_user_option( 'rich_editing' ) ) {
-		add_filter( 'mce_external_plugins', 'my_add_tinymce_plugin_openbook' );
-		add_filter( 'mce_buttons', 'my_register_mce_button_openbook' );
-		add_filter('mce_css', 'filter_mce_css');
+		add_filter( 'mce_external_plugins', 'openbook_add_tinymce_plugin' );
+		add_filter( 'mce_buttons', 'openbook_register_mce_button' );
+		add_filter('mce_css', 'openbook_filter_mce_css');
 		openbook_add_stylesheet(); //add stylesheet to the thickbox dialog
 	}
 }
 
 // declare script for new button
-function my_add_tinymce_plugin_openbook( $plugin_array ) {
+function openbook_add_tinymce_plugin( $plugin_array ) {
 	$plugin_array['my_mce_button_openbook'] = plugin_dir_url( __FILE__ ) . 'libraries/openbook_button.js';
 	return $plugin_array;
 }
 
 // register new button in the editor
-function my_register_mce_button_openbook( $buttons ) {
+function openbook_register_mce_button( $buttons ) {
 	array_push( $buttons, 'my_mce_button_openbook' );
 	return $buttons;
 }
 
-function filter_plugin_actions_links($links, $file)
+function openbook_filter_plugin_actions_links($links, $file)
 {
-	$settings_link = $settings_link = '<a href="options-general.php?page=openbook_options.php">' . __('Settings') . '</a>';
+	$settings_link = '<a href="options-general.php?page=openbook_options.php">' . __('Settings', 'openbook') . '</a>';
 	array_unshift($links, $settings_link);
 	return $links;
 }
@@ -161,31 +202,41 @@ function openbook_insertbookdata($atts, $content = null) {
 
 		$OL_URL = openbook_openlibrary_extractValue($bookdataresult, 'url');
 
-		$cover = $bookdataresult->{'cover'};
+		$cover = openbook_openlibrary_getProperty($bookdataresult, 'cover');
 		$OL_COVER_SMALL = openbook_openlibrary_extractValueExact($cover, 'small');
 		$OL_COVER_MEDIUM = openbook_openlibrary_extractValueExact($cover, 'medium');
 		$OL_COVER_LARGE = openbook_openlibrary_extractValueExact($cover, 'large');
 
 		$OL_TITLE = openbook_openlibrary_extractValue($bookdataresult, 'title');
 		$OL_SUBTITLE = openbook_openlibrary_extractValue($bookdataresult, 'subtitle');
+		$OL_TITLE_PREFIX = ''; // Initialize to empty string (not available from API)
 
-		$authors = $bookdataresult ->{'authors'};
+		$authors = openbook_openlibrary_getProperty($bookdataresult, 'authors');
+		if ( is_array( $authors ) ) {
+			foreach ( $authors as $key => $author ) {
+				if ( isset( $author->name ) ) {
+					$authors[$key]->name = openbook_localize_author_name( $author->name );
+				}
+			}
+		}
 		$OL_AUTHORLIST = openbook_openlibrary_extractList($authors, 'name');
 		$OL_AUTHORURLLIST = openbook_openlibrary_extractList($authors, 'url');
 		$OL_AUTHORFIRST = openbook_openlibrary_extractFirstFromList($authors, 'name');
 		$OL_AUTHORURLFIRST = openbook_openlibrary_extractFirstFromList($authors, 'url');
 
 		$OL_BYSTATEMENT = openbook_openlibrary_extractValueExact($bookdataresult, 'by_statement');
+		$OL_BYSTATEMENT = openbook_localize_author_name( $OL_BYSTATEMENT );
 
 //$contributions - Missing at present, expecting soon from Open Library
 //		$contributions = $bookdataresult ->{'contributions'};
 //		$OL_CONTRIBUTIONLIST = openbook_openlibrary_extractList($contributions, '???');
+		$OL_CONTRIBUTIONLIST = ''; // Initialize to empty string (not available from API)
 
-		$publishers = $bookdataresult ->{'publishers'};
+		$publishers = openbook_openlibrary_getProperty($bookdataresult, 'publishers');
 		$OL_PUBLISHERLIST = openbook_openlibrary_extractList($publishers, 'name');
 		$OL_PUBLISHERFIRST = openbook_openlibrary_extractFirstFromList($publishers, 'name');
 
-		$publishplaces = $bookdataresult ->{'publish_places'};
+		$publishplaces = openbook_openlibrary_getProperty($bookdataresult, 'publish_places');
 		$OL_PUBLISHPLACELIST = openbook_openlibrary_extractList($publishplaces, 'name');
 		$OL_PUBLISHPLACEFIRST = openbook_openlibrary_extractFirstFromList($publishplaces, 'name');
 
@@ -194,15 +245,17 @@ function openbook_insertbookdata($atts, $content = null) {
 
 //OL_SIZE MISSING - Missing at present, expecting soon from Open Library
 //		$OL_SIZE = openbook_openlibrary_extractValue($bookdataresult, 'physical_dimensions');
+		$OL_SIZE = ''; // Initialize to empty string (not available from API)
 
 		$OL_PAGES = openbook_openlibrary_extractValue($bookdataresult, 'number_of_pages');
 
 //OL_FORMAT MISSING - Missing at present, expecting soon from Open Library
 //		$OL_FORMAT = openbook_openlibrary_extractValue($bookdataresult, 'physical_format');
+		$OL_FORMAT = ''; // Initialize to empty string (not available from API)
 
 		$OL_WEIGHT = openbook_openlibrary_extractValue($bookdataresult, 'weight');
 
-		$identifiers = $bookdataresult ->{'identifiers'};
+		$identifiers = openbook_openlibrary_getProperty($bookdataresult, 'identifiers');
 		$OL_ID_AMAZON = openbook_openlibrary_extractFirstFromArray($identifiers, 'amazon');
 		$OL_ID_GOODREADS = openbook_openlibrary_extractFirstFromArray($identifiers, 'goodreads');
 		$OL_ID_GOOGLE = openbook_openlibrary_extractFirstFromArray($identifiers, 'google');
@@ -220,22 +273,23 @@ function openbook_insertbookdata($atts, $content = null) {
 		elseif (openbook_utilities_validISBN($booknumber)) $isbn = $booknumber;
 		$OL_ISBN = $isbn;
 
-		$subjects = $bookdataresult ->{'subjects'};
+		$subjects = openbook_openlibrary_getProperty($bookdataresult, 'subjects');
 		$OL_SUBJECTLIST = openbook_openlibrary_extractList($subjects, 'name');
 
 //OL_DESCRIPTION - Missing at present, expecting soon from Open Library
 //		$OL_DESCRIPTION = openbook_openlibrary_extractValueFromPair($bookdataresult, 'description');
+		$OL_DESCRIPTION = ''; // Initialize to empty string (not available from API)
 
-		$ebooks = $bookdataresult ->{'ebooks'};
+		$ebooks = openbook_openlibrary_getProperty($bookdataresult, 'ebooks');
 		$OL_PREVIEW_URL = openbook_openlibrary_extractFirstFromList($ebooks, 'preview_url');
 
-		$links = $bookdataresult ->{'links'};
+		$links = openbook_openlibrary_getProperty($bookdataresult, 'links');
 		$OL_LINKTITLES = openbook_openlibrary_extractList($links, 'title');
 		$OL_LINKURLS = openbook_openlibrary_extractList($links, 'url');
 		$OL_LINKTITLEFIRST = openbook_openlibrary_extractFirstFromList($links, 'title');
 		$OL_LINKURLFIRST = openbook_openlibrary_extractFirstFromList($links, 'url');
 
-		$excerpts = $bookdataresult ->{'excerpts'};
+		$excerpts = openbook_openlibrary_getProperty($bookdataresult, 'excerpts');
 		$OL_EXCERPT_COMMENT_FIRST = openbook_openlibrary_extractFirstFromList($excerpts, 'comment');
 		$OL_EXCERPT_TEXT_FIRST = openbook_openlibrary_extractFirstFromList($excerpts, 'text');
 
@@ -412,7 +466,7 @@ class openbook_arguments {
 			if ($content != null) {
 				$args = explode(",", $content);
 				$argcount = count($args);
-				if ($argcount==0) throw new Exception(OB_BOOKNUMBERREQUIRED_LANG);
+				if ($argcount==0) throw new Exception( esc_html( OB_BOOKNUMBERREQUIRED_LANG ) );
 
 				$booknumber=$args[0];
 				if ($argcount>=1) $templatenumber=$args[1];
@@ -421,10 +475,11 @@ class openbook_arguments {
 			}
 		}
 
-		if (!$booknumber) throw new Exception(OB_BOOKNUMBERREQUIRED_LANG);
+		if (!$booknumber) throw new Exception( esc_html( OB_BOOKNUMBERREQUIRED_LANG ) );
 
 		//revision number
 		//only applicable for OLID
+		$revisionnumber = ''; // Initialize to empty string by default
 		$olid_start = stripos($booknumber,"OLID");
 		$amp_start = stripos($booknumber,"@");
 		if (is_integer($olid_start) && is_integer($amp_start)) $revisionnumber = substr($booknumber, $amp_start + 1);
@@ -438,8 +493,8 @@ class openbook_arguments {
 		elseif ($templatenumber == OB_OPTION_TEMPLATENUMBER_3) $template = trim(get_option(OB_OPTION_TEMPLATE3_NAME));
 		elseif ($templatenumber == OB_OPTION_TEMPLATENUMBER_4) $template = trim(get_option(OB_OPTION_TEMPLATE4_NAME));
 		elseif ($templatenumber == OB_OPTION_TEMPLATENUMBER_5) $template = trim(get_option(OB_OPTION_TEMPLATE5_NAME));
-		else throw new Exception(OB_INVALIDTEMPLATENUMBER_LANG);
-		if (!$template) throw new Exception(OB_INVALIDTEMPLATENUMBER_LANG);
+		else throw new Exception( esc_html( OB_INVALIDTEMPLATENUMBER_LANG ) );
+		if (!$template) throw new Exception( esc_html( OB_INVALIDTEMPLATENUMBER_LANG ) );
 
 		$publisherurl = trim($publisherurl); //don't url encode the url
 
@@ -449,7 +504,7 @@ class openbook_arguments {
 		$findinlibraryimagesrc = trim(get_option(OB_OPTION_FINDINLIBRARY_IMAGESRC_NAME));
 
 		$domain = trim(get_option(OB_OPTION_LIBRARY_DOMAIN_NAME));
-		if (!$domain) throw new Exception(OB_INVALIDDOMAIN_LANG);
+		if (!$domain) throw new Exception( esc_html( OB_INVALIDDOMAIN_LANG ) );
 
 		$timeout = trim(get_option(OB_OPTION_TIMEOUT_NAME));
 		$proxy = trim(get_option(OB_OPTION_PROXY_NAME));
@@ -476,37 +531,43 @@ class openbook_arguments {
 	}
 }
 
-$myopenbook = new MyOpenBook();
+$openbook_plugin = new MyOpenBook();
 
 add_action('wp_ajax_openbook_action', 'openbook_action_callback');
 
 //server-side call for ajax visual editor button
 function openbook_action_callback() {
+	check_ajax_referer( 'openbook_ajax_action', 'security' );
 
-	$booknumber = $_POST['booknumber'];
-	$templatenumber = $_POST['templatenumber'];
-	$publisherurl = $_POST['publisherurl'];
-	$revisionnumber = $_POST['revisionnumber'];
+	$booknumber = isset( $_POST['booknumber'] ) ? sanitize_text_field( wp_unslash( $_POST['booknumber'] ) ) : '';
+	$templatenumber = isset( $_POST['templatenumber'] ) ? sanitize_text_field( wp_unslash( $_POST['templatenumber'] ) ) : '';
+	$publisherurl = isset( $_POST['publisherurl'] ) ? esc_url_raw( wp_unslash( $_POST['publisherurl'] ) ) : '';
+	$revisionnumber = isset( $_POST['revisionnumber'] ) ? sanitize_text_field( wp_unslash( $_POST['revisionnumber'] ) ) : '';
 
-	$shortcode_array = array( 'booknumber' => $booknumber, 'templatenumber' => $templatenumber, 'publisherurl' => $publisherurl, 'revisionnumber' => $revisionnumber);
+	$shortcode_array = array(
+		'booknumber'     => $booknumber,
+		'templatenumber' => $templatenumber,
+		'publisherurl'   => $publisherurl,
+		'revisionnumber' => $revisionnumber
+	);
 
 	$ret = openbook_insertbookdata($shortcode_array, null);
-	echo $ret;
-	die();
+	echo wp_kses_post($ret);
+	wp_die();
 }
 
 //add custom stylesheet
 function openbook_add_stylesheet() {
 	$myStyleUrl = plugins_url('libraries/openbook_style.css', __FILE__); // Respects SSL, Style.css is relative to the current file
-    $myStyleFile = WP_PLUGIN_DIR . '/openbook-book-data/libraries/openbook_style.css';
-    if ( file_exists($myStyleFile) ) {
-    	wp_register_style('openbook', $myStyleUrl);
-        wp_enqueue_style( 'openbook');
-    }
+	$myStyleFile = plugin_dir_path( __FILE__ ) . 'libraries/openbook_style.css';
+	if ( file_exists($myStyleFile) ) {
+		wp_register_style('openbook', $myStyleUrl, array(), '3.6.1');
+		wp_enqueue_style( 'openbook');
+	}
 }
 
 //returns stylesheet for visual editor
-function filter_mce_css($url) {
+function openbook_filter_mce_css($url) {
 	if(!empty($url)) $url .= ',';
 	$url .= plugin_dir_url( __FILE__ ) . 'libraries/openbook_style.css';
 	return $url;
